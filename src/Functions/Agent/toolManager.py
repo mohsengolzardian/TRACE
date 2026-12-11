@@ -5,9 +5,12 @@ import json
 import pkgutil
 import time
 from copy import deepcopy
+from dataclasses import asdict
+from datetime import datetime, timezone
 
 import Functions.Tools
 from Functions.Agent.eventSanitizer import sanitize_events
+from Functions.Agent.executionContext import ExecutionContext, create_child_context
 from Functions.tool import Tool
 
 BLUE_GREY = "\033[38;2;120;140;170m"
@@ -66,8 +69,15 @@ class ToolManager:
         assistant_message_id=None,
         record_event=None,
         skill_context=None,
+        execution_context: ExecutionContext | None = None,
         **kwargs,
     ):
+        tool_context = None
+        if execution_context is not None:
+            tool_context = create_child_context(parent=execution_context)
+
+            print("TOOL NAME", name)
+            print("TOOL CONTEXT", tool_context)
 
         async def emit(event_type, data):
             event = {
@@ -82,6 +92,17 @@ class ToolManager:
                     ),
                 },
             }
+
+            if tool_context is not None:
+                timestamp = datetime.now(timezone.utc).isoformat()
+                tool_context_dict = asdict(tool_context)
+
+                del tool_context_dict["conversation_id"]
+                del tool_context_dict["assistant_message_id"]
+
+                event["data"]["span_type"] = "tool_execution"
+                event["data"].update(tool_context_dict)
+                event["data"]["timestamp"] = timestamp
 
             sanitized_event = sanitize_events(events=event)
 
@@ -130,6 +151,7 @@ class ToolManager:
         assistant_message_id=None,
         record_event=None,
         skill_context=None,
+        execution_context: ExecutionContext | None = None,
     ):
         messages = []
 
@@ -158,6 +180,7 @@ class ToolManager:
                 assistant_message_id=assistant_message_id,
                 record_event=record_event,
                 skill_context=skill_context,
+                execution_context=execution_context,
                 **args,
             )
 
